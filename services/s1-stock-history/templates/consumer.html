@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock services</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main><p class="eyebrow">GROUP 11 · STOCK ANALYTICS</p><h1>Find a stock service</h1>
+<p>Search the registry for available analysis tools.</p>
+<form id="search"><label for="query">Service name or description</label><div class="row">
+<input id="query" type="search" placeholder="Try price history"><button>Search</button></div></form>
+<p id="status" role="status" aria-live="polite"></p><div id="results"></div></main>
+<script>
+const form = document.querySelector('#search'), results = document.querySelector('#results');
+const status = document.querySelector('#status');
+let latest = 0;
+async function search() {
+  const version = ++latest;
+  results.replaceChildren(); status.textContent = 'Searching…';
+  try {
+    const response = await fetch('/api/services?q=' + encodeURIComponent(document.querySelector('#query').value), {signal: AbortSignal.timeout(12000)});
+    const data = await response.json();
+    if (version !== latest) return;
+    if (!response.ok) throw new Error(data.error.message);
+    status.textContent = data.services.length ? data.services.length + ' services available' : 'No matching services.';
+    for (const service of data.services) {
+      const card = document.createElement('article'), link = document.createElement('a'), detail = document.createElement('p');
+      const url = new URL(service.url);
+      if (!['http:', 'https:'].includes(url.protocol)) continue;
+      link.href = url.href; link.textContent = service.title;
+      detail.textContent = service.description;
+      card.append(link, detail); results.append(card);
+    }
+  } catch (error) {
+    if (version === latest) { results.replaceChildren(); status.textContent = error.name === 'TimeoutError' ? 'Discovery timed out. Try again.' : error.message; }
+  }
+}
+form.addEventListener('submit', event => { event.preventDefault(); search(); });
+search();
+setInterval(search, 15000);
+</script></body></html>
+

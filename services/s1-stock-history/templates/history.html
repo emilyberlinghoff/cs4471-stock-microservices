@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock price history</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main><p class="eyebrow">S1 · STOCK ANALYTICS</p><h1>Stock price history</h1>
+<p>Daily unadjusted closing prices, in the source currency.</p>
+<form id="history"><label for="symbol">Stock symbol</label><input id="symbol" name="symbol" required maxlength="20" placeholder="IBM">
+<div class="row"><div><label for="start">Start date</label><input id="start" name="start_date" type="date" required></div>
+<div><label for="end">End date</label><input id="end" name="end_date" type="date" required></div></div>
+<button>Load history</button></form><p id="status" role="status" aria-live="polite"></p>
+<table hidden><thead><tr><th scope="col">Trading date</th><th scope="col">Closing price</th></tr></thead><tbody></tbody></table></main>
+<script>
+const form = document.querySelector('form'), status = document.querySelector('#status'), table = document.querySelector('table'), body = document.querySelector('tbody');
+form.addEventListener('submit', async event => {
+  event.preventDefault(); form.querySelector('button').disabled = true;
+  table.hidden = true; body.replaceChildren(); status.textContent = 'Loading…';
+  try {
+    const response = await fetch('/api/v1/stock-history?' + new URLSearchParams(new FormData(form)), {signal: AbortSignal.timeout(14000)});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error.message);
+    status.textContent = data.symbol + ': ' + data.effective_start_date + ' to ' + data.effective_end_date;
+    for (const observation of data.observations) {
+      const row = body.insertRow();
+      row.insertCell().textContent = observation.date;
+      row.insertCell().textContent = observation.close.toFixed(4);
+    }
+    table.hidden = false;
+  } catch (error) { status.textContent = error.name === 'TimeoutError' ? 'Request timed out. Try again.' : error.message; }
+  finally { form.querySelector('button').disabled = false; }
+});
+</script></body></html>
+
