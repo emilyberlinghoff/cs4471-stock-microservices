@@ -1,0 +1,5 @@
+services:
+  market-fixture:
+    build:
+      context: .
+      dockerfile: tests/fixture.Dockerfile

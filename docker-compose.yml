@@ -1,0 +1,117 @@
+x-runtime: &runtime
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['PORT'] + '/health', timeout=2).close()"]
+    interval: 5s
+    timeout: 3s
+    retries: 5
+    start_period: 10s
+  logging:
+    driver: local
+
+x-registry-urls: &registry-urls
+  REGISTRY_URLS: http://registry-primary:5000,http://registry-backup:5006
+
+x-stock-env: &stock-env
+  <<: *registry-urls
+  CONSUMER_PUBLIC_URL: ${CONSUMER_PUBLIC_URL:-${PUBLIC_SCHEME:-http}://${PUBLIC_HOST:-localhost}:8080}
+  ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY:-}
+  ALPHA_VANTAGE_OUTPUTSIZE: ${ALPHA_VANTAGE_OUTPUTSIZE:-full}
+  ALPHA_VANTAGE_URL: ${ALPHA_VANTAGE_URL:-https://www.alphavantage.co/query}
+
+x-session-env: &session-env
+  <<: *stock-env
+  EXCHANGE_CALENDAR: ${EXCHANGE_CALENDAR:-XNYS}
+  DATA_AVAILABILITY_LAG_MINUTES: ${DATA_AVAILABILITY_LAG_MINUTES:-240}
+
+x-build: &build
+  context: .
+  dockerfile: deploy/Dockerfile
+
+x-stock-build: &stock-build
+  <<: *build
+  target: stock
+
+x-registry-build: &registry-build
+  <<: *build
+  target: registry
+
+services:
+  registry-primary:
+    <<: *runtime
+    build: *registry-build
+    expose: ["5000"]
+    environment:
+      PORT: "5000"
+
+  registry-backup:
+    <<: *runtime
+    build: *registry-build
+    expose: ["5006"]
+    environment:
+      PORT: "5006"
+
+  s1-stock-history:
+    <<: *runtime
+    build:
+      <<: *stock-build
+      args: {SERVICE: s1_history, PORT: "5001"}
+    ports: ["5001:5001"]
+    environment:
+      <<: *stock-env
+      PORT: "5001"
+      SERVICE_PUBLIC_URL: ${S1_PUBLIC_URL:-${PUBLIC_SCHEME:-http}://${PUBLIC_HOST:-localhost}:5001}
+
+  s2-stock-returns:
+    <<: *runtime
+    build:
+      <<: *stock-build
+      args: {SERVICE: s2_returns, PORT: "5002"}
+    ports: ["5002:5002"]
+    environment:
+      <<: *session-env
+      PORT: "5002"
+      SERVICE_PUBLIC_URL: ${S2_PUBLIC_URL:-${PUBLIC_SCHEME:-http}://${PUBLIC_HOST:-localhost}:5002}
+
+  s3-volatility:
+    <<: *runtime
+    build:
+      <<: *stock-build
+      args: {SERVICE: s3_volatility, PORT: "5003"}
+    ports: ["5003:5003"]
+    environment:
+      <<: *session-env
+      PORT: "5003"
+      SERVICE_PUBLIC_URL: ${S3_PUBLIC_URL:-${PUBLIC_SCHEME:-http}://${PUBLIC_HOST:-localhost}:5003}
+
+  s4-moving-averages:
+    <<: *runtime
+    build:
+      <<: *stock-build
+      args: {SERVICE: s4_moving_averages, PORT: "5004"}
+    ports: ["5004:5004"]
+    environment:
+      <<: *stock-env
+      PORT: "5004"
+      SERVICE_PUBLIC_URL: ${S4_PUBLIC_URL:-${PUBLIC_SCHEME:-http}://${PUBLIC_HOST:-localhost}:5004}
+
+  s5-stock-comparison:
+    <<: *runtime
+    build:
+      <<: *stock-build
+      args: {SERVICE: s5_comparison, PORT: "5005"}
+    ports: ["5005:5005"]
+    environment:
+      <<: *stock-env
+      PORT: "5005"
+      SERVICE_PUBLIC_URL: ${S5_PUBLIC_URL:-${PUBLIC_SCHEME:-http}://${PUBLIC_HOST:-localhost}:5005}
+
+  consumer:
+    <<: *runtime
+    build:
+      <<: *build
+      target: consumer
+    ports: ["8080:8080"]
+    environment:
+      <<: *registry-urls
+      PORT: "8080"

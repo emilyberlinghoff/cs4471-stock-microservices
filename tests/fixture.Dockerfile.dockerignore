@@ -1,0 +1,6 @@
+*
+!services/
+!services/s2_returns/
+!services/s2_returns/requirements.txt
+!tests/
+!tests/market_fixture.py

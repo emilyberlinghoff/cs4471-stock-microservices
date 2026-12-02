@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% block title %}Stock Service Directory{% endblock %}
+{% block content %}
+  <h1>Stock Service Directory</h1>
+  <form action="/" method="get">
+    <label for="query">Search by service name or description</label>
+    <div class="row">
+      <input id="query" name="q" value="{{ query }}" type="search" placeholder="Try volatility">
+      <button>Search</button>
+    </div>
+  </form>
+  {% if registry %}
+    <p role="status">{{ services|length }} matching service{{ '' if services|length == 1 else 's' }} · {{ registry }} registry</p>
+    {% for service in services %}
+      <article>
+        <h2><a href="{{ url_for('service_page', service_id=service.service_id) }}">{{ service.name }}</a></h2>
+        <p>{{ service.description }}</p>
+      </article>
+    {% endfor %}
+  {% else %}
+    <p role="alert">Both registries are unavailable. Try your search again.</p>
+  {% endif %}
+{% endblock %}

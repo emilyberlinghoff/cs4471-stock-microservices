@@ -1,0 +1,5 @@
+-r requirements.txt
+-r services/s2_returns/requirements.txt
+-r services/s4_moving_averages/requirements.txt
+pytest>=8,<10
+PyYAML>=6,<7
