@@ -1,0 +1,12 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements-gordon.txt .
+RUN pip install --no-cache-dir -r requirements-gordon.txt
+COPY shared shared
+COPY s1_app.py s1_history.py ./
+COPY templates templates
+COPY static static
+ENV PORT=5011
+EXPOSE 5011
+CMD ["python", "s1_app.py"]
+
