@@ -1,0 +1,97 @@
+services:
+  registry-primary:
+    image: aashkaaa/stock-registry:latest
+    container_name: registry-primary
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  registry-backup:
+    image: aashkaaa/stock-registry:latest
+    container_name: registry-backup
+    ports:
+      - "5002:5000"
+    restart: unless-stopped
+
+  s2-stock-returns:
+    build:
+      context: ./services/s2-stock-returns
+    container_name: s2-stock-returns
+    ports:
+      - "5001:5001"
+    environment:
+      - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
+      - ALPHA_VANTAGE_OUTPUTSIZE=compact
+      - REGISTRY_PRIMARY_URL=http://registry-primary:5000
+      - REGISTRY_BACKUP_URL=http://registry-backup:5000
+    depends_on:
+      - registry-primary
+      - registry-backup
+    restart: unless-stopped
+
+  s3-volatility:
+    build:
+      context: ./services/s3-volatility
+      dockerfile: Dockerfile.s3
+    container_name: s3-volatility
+    ports:
+      - "5003:5003"
+    environment:
+      - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
+      - ALPHA_VANTAGE_OUTPUTSIZE=compact
+      - REGISTRY_PRIMARY_URL=http://registry-primary:5000
+      - REGISTRY_BACKUP_URL=http://registry-backup:5000
+    depends_on:
+      - registry-primary
+      - registry-backup
+    restart: unless-stopped
+
+  s4-moving-averages:
+    build:
+      context: ./services/s4-moving-averages
+    container_name: s4-moving-averages
+    ports:
+      - "5004:5004"
+    environment:
+      - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
+      - ALPHA_VANTAGE_OUTPUTSIZE=compact
+      - REGISTRY_URLS=http://registry-primary:5000,http://registry-backup:5000
+      - SERVICE_PUBLIC_URL=http://localhost:5004
+    depends_on:
+      - registry-primary
+      - registry-backup
+    restart: unless-stopped
+
+  s5-stock-comparison:
+    build:
+      context: ./services/s5-stock-comparison
+    container_name: s5-stock-comparison
+    ports:
+      - "5005:5005"
+    environment:
+      - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
+      - ALPHA_VANTAGE_OUTPUTSIZE=compact
+      - REGISTRY_URLS=http://registry-primary:5000,http://registry-backup:5000
+      - SERVICE_PUBLIC_URL=http://localhost:5005
+    depends_on:
+      - registry-primary
+      - registry-backup
+    restart: unless-stopped
+
+  s1-stock-history:
+    build:
+      context: ./services/s1-stock-history
+      dockerfile: Dockerfile
+    container_name: s1-stock-history
+    ports:
+      - "5011:5011"
+    environment:
+      - PORT=5011
+      - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
+      - ALPHA_VANTAGE_OUTPUTSIZE=compact
+      - REGISTRY_URLS=http://registry-primary:5000,http://registry-backup:5000
+      - SERVICE_PUBLIC_URL=http://localhost:5011
+    depends_on:
+      - registry-primary
+      - registry-backup
+    restart: unless-stopped
