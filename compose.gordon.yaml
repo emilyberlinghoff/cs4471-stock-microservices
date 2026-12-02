@@ -1,0 +1,31 @@
+services:
+  registry-primary:
+    profiles: ["registry"]
+    image: aashkaaa/stock-registry:latest
+    ports: ["5000:5000"]
+  registry-backup:
+    profiles: ["registry"]
+    image: aashkaaa/stock-registry:latest
+    ports: ["5002:5000"]
+  s1:
+    build:
+      context: .
+      dockerfile: Dockerfile.s1
+    ports: ["5011:5011"]
+    environment:
+      ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY:-}
+      ALPHA_VANTAGE_OUTPUTSIZE: ${ALPHA_VANTAGE_OUTPUTSIZE:-full}
+      REGISTRY_URLS: ${REGISTRY_URLS:-http://host.docker.internal:5000,http://host.docker.internal:5002}
+      SERVICE_PUBLIC_URL: ${SERVICE_PUBLIC_URL:-http://localhost:5011}
+      REGISTRY_DEREGISTER_PATH: ${REGISTRY_DEREGISTER_PATH:-/deregister}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile.consumer
+    ports: ["5080:5080"]
+    environment:
+      REGISTRY_URLS: ${REGISTRY_URLS:-http://host.docker.internal:5000,http://host.docker.internal:5002}
+      REGISTRY_DISCOVERY_PATH: ${REGISTRY_DISCOVERY_PATH:-/services}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
