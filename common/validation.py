@@ -6,7 +6,7 @@ from datetime import date
 from common.errors import InputValidationError
 
 US_TICKER = re.compile(r"[A-Z][A-Z0-9.\-]{0,19}", re.ASCII)
-GLOBAL_TICKER = re.compile(r"[A-Z0-9^][A-Z0-9.^_-]{0,63}", re.ASCII)
+GLOBAL_TICKER = re.compile(r"[A-Z0-9^][A-Z0-9.^_-]{0,63}", re.ASCII | re.IGNORECASE)
 
 
 def iso_date(value: str) -> date:

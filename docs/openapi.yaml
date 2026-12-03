@@ -1,0 +1,430 @@
+openapi: 3.0.3
+info:
+  title: CS4471 Group 11 Stock Analytics
+  version: 1.0.0
+  description: >-
+    Each stock calculation accepts GET query inputs or POST JSON inputs.
+    Date intervals are inclusive. HEAD uses the GET inputs and omits the response body.
+    The registry addresses below are for direct Python runs. Compose keeps both registries private.
+servers:
+  - &directory {url: 'http://localhost:8080', description: Consumer}
+  - &s1 {url: 'http://localhost:5001', description: S1 Stock Price History}
+  - &s2 {url: 'http://localhost:5002', description: S2 Stock Returns}
+  - &s3 {url: 'http://localhost:5003', description: S3 Stock Volatility}
+  - &s4 {url: 'http://localhost:5004', description: S4 Moving Averages}
+  - &s5 {url: 'http://localhost:5005', description: S5 Stock Comparison}
+  - &primary {url: 'http://localhost:5000', description: Primary registry}
+  - &backup {url: 'http://localhost:5006', description: Backup registry}
+paths:
+  /api/v1/stock-history:
+    servers: [*s1]
+    get:
+      summary: Retrieve dated historical closes
+      parameters: &oneStock
+        - {$ref: '#/components/parameters/Symbol'}
+        - {$ref: '#/components/parameters/Start'}
+        - {$ref: '#/components/parameters/End'}
+      responses: &historyResponses
+        <<: &calculationErrors
+          '400': {$ref: '#/components/responses/Error'}
+          '404': {$ref: '#/components/responses/Error'}
+          '413': {$ref: '#/components/responses/Error'}
+          '415': {$ref: '#/components/responses/Error'}
+          '422': {$ref: '#/components/responses/Error'}
+          '429': {$ref: '#/components/responses/Error'}
+          '500': {$ref: '#/components/responses/Error'}
+          '502': {$ref: '#/components/responses/Error'}
+          '503': {$ref: '#/components/responses/Error'}
+          '504': {$ref: '#/components/responses/Error'}
+        '200':
+          description: Available raw closes in ascending date order
+          content: {application/json: {schema: {$ref: '#/components/schemas/History'}}}
+    post:
+      summary: Retrieve dated historical closes from JSON inputs
+      requestBody: &singleRequest
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/SingleRequest'}}}
+      responses: *historyResponses
+  /api/v1/stock-returns:
+    servers: [*s2]
+    get:
+      summary: Calculate returns from adjacent completed sessions
+      parameters: *oneStock
+      responses: &returnResponses
+        <<: *calculationErrors
+        '200':
+          description: Dated daily return percentages
+          content: {application/json: {schema: {$ref: '#/components/schemas/Returns'}}}
+    post:
+      summary: Calculate daily returns from JSON inputs
+      requestBody: *singleRequest
+      responses: *returnResponses
+  /api/v1/volatility: &volatility
+    servers: [*s3]
+    get:
+      summary: Calculate sample volatility and annualize over 252 sessions
+      parameters:
+        - {$ref: '#/components/parameters/Start'}
+        - {$ref: '#/components/parameters/End'}
+        - {name: symbol, in: query, schema: {type: string}, description: Required unless ticker is supplied.}
+        - {name: ticker, in: query, schema: {type: string}, description: Alias for symbol.}
+      responses: &volatilityResponses
+        <<: *calculationErrors
+        '200':
+          description: Daily and annualized volatility
+          content: {application/json: {schema: {$ref: '#/components/schemas/Volatility'}}}
+    post:
+      summary: Calculate volatility from JSON inputs
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/VolatilityRequest'}}}
+      responses: *volatilityResponses
+  /volatility: *volatility
+  /api/v1/moving-averages: &averages
+    servers: [*s4]
+    get:
+      summary: Calculate trailing 20- and 50-session simple moving averages
+      parameters:
+        - {$ref: '#/components/parameters/Symbol'}
+        - {$ref: '#/components/parameters/Start'}
+        - {$ref: '#/components/parameters/End'}
+        - {$ref: '#/components/parameters/Exchange'}
+      responses: &averageResponses
+        <<: *calculationErrors
+        '200':
+          description: Dated averages and reasons for unavailable windows
+          content: {application/json: {schema: {$ref: '#/components/schemas/MovingAverages'}}}
+    post:
+      summary: Calculate moving averages from JSON inputs
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/AveragesRequest'}}}
+      responses: *averageResponses
+  /moving-averages: *averages
+  /api/v1/comparison: &comparison
+    servers: [*s5]
+    get:
+      summary: Compare two to five symbols over common dates
+      parameters:
+        - name: symbols
+          in: query
+          required: true
+          description: Two to five distinct comma-separated symbols.
+          schema: {type: string, example: 'IBM,MSFT'}
+        - {$ref: '#/components/parameters/Start'}
+        - {$ref: '#/components/parameters/End'}
+        - {$ref: '#/components/parameters/Exchange'}
+      responses: &comparisonResponses
+        <<: *calculationErrors
+        '200':
+          description: Common endpoints and descending ranking
+          content: {application/json: {schema: {$ref: '#/components/schemas/Comparison'}}}
+    post:
+      summary: Compare a JSON array of symbols with optional per-symbol calendars
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ComparisonRequest'}}}
+      responses: *comparisonResponses
+  /comparison: *comparison
+  /health:
+    get:
+      summary: Component liveness
+      responses:
+        '200':
+          description: Stock services include service_id. Consumer and registries include service.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [ok]}
+                  service_id: {type: string}
+                  service: {type: string}
+                  active_nodes: {type: integer, description: Registry's current lease count}
+                  discovery_ready: {type: boolean, description: Registry startup readiness}
+  /service-info:
+    servers: [*s1, *s2, *s3, *s4, *s5]
+    get:
+      summary: Stock service registration metadata
+      responses:
+        '200':
+          description: Service ID, name, description, browser URL and API URL
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ServiceMetadata'}}
+  /api/services:
+    servers: [*directory]
+    get:
+      summary: Discover active services through the preferred available registry
+      parameters: &search
+        - {name: q, in: query, schema: {type: string}, description: 'Case-insensitive substring of ID, name or description.'}
+      responses:
+        '200':
+          description: Registry selection and matching services sorted by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registry, services]
+                properties:
+                  registry: {type: string, enum: [Primary, Backup]}
+                  services:
+                    type: array
+                    items:
+                      allOf:
+                        - {$ref: '#/components/schemas/Lease'}
+                        - type: object
+                          required: [title, page]
+                          properties:
+                            title: {type: string}
+                            page: {type: string, example: /services/S1}
+        '503': {$ref: '#/components/responses/Error'}
+  /services/{service_id}:
+    servers: [*directory]
+    get:
+      summary: Redirect to an active service page
+      parameters:
+        - {name: service_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '302':
+          description: Redirect to the registered browser URL
+          headers:
+            Location: {schema: {type: string, format: uri}}
+        '404': {description: Service unavailable in discovery}
+        '502': {description: Invalid registered address}
+        '503': {description: Both registries unavailable}
+  /services:
+    servers: &registries [*primary, *backup]
+    get:
+      summary: List the current registry's matching leases by ID
+      parameters: *search
+      responses:
+        '200':
+          description: Inventory object keyed by service ID
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: {$ref: '#/components/schemas/Lease'}}
+        '503': {$ref: '#/components/responses/Error'}
+  /register:
+    servers: *registries
+    post:
+      summary: Publish metadata and start or replace the service lease
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Registration'}}}
+      responses:
+        '200':
+          description: Lease established
+          content: {application/json: {schema: {type: object, properties: {message: {type: string}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+  /heartbeat:
+    servers: *registries
+    post:
+      summary: Renew the lease for an already registered service ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [service_id]
+              properties:
+                service_id: {type: string, example: S1}
+      responses:
+        '200':
+          description: Lease renewed
+          content: {application/json: {schema: {type: object, properties: {status: {type: string}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+components:
+  parameters:
+    Symbol: {name: symbol, in: query, required: true, schema: {type: string, example: IBM}}
+    Start: {name: start_date, in: query, required: true, schema: {type: string, format: date}}
+    End: {name: end_date, in: query, required: true, schema: {type: string, format: date}}
+    Exchange: {name: exchange, in: query, schema: {type: string, default: NYSE}}
+  responses:
+    Error:
+      description: Structured error with a machine-readable code and human-readable message
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}
+  schemas:
+    SingleRequest:
+      type: object
+      additionalProperties: false
+      required: [symbol, start_date, end_date]
+      properties:
+        symbol: &symbol {type: string, example: IBM}
+        start_date: &date {type: string, format: date}
+        end_date: *date
+    VolatilityRequest:
+      type: object
+      additionalProperties: false
+      required: [start_date, end_date]
+      anyOf:
+        - required: [symbol]
+        - required: [ticker]
+      properties:
+        symbol: *symbol
+        ticker: *symbol
+        start_date: *date
+        end_date: *date
+    AveragesRequest:
+      type: object
+      additionalProperties: false
+      required: [symbol, start_date, end_date]
+      properties:
+        symbol: *symbol
+        start_date: *date
+        end_date: *date
+        exchange: &exchange {type: string, default: NYSE}
+    ComparisonRequest:
+      type: object
+      additionalProperties: false
+      required: [symbols, start_date, end_date]
+      properties:
+        symbols: {type: array, minItems: 2, maxItems: 5, uniqueItems: true, items: *symbol}
+        start_date: *date
+        end_date: *date
+        exchange: *exchange
+        exchanges: {type: object, additionalProperties: {type: string}, example: {SHOP.TRT: TSX}}
+    StockRange:
+      type: object
+      required: [service_id, symbol, requested_start_date, requested_end_date, effective_start_date,
+                 effective_end_date, price_basis]
+      properties:
+        service_id: {type: string}
+        symbol: *symbol
+        requested_start_date: *date
+        requested_end_date: *date
+        effective_start_date: *date
+        effective_end_date: *date
+        price_basis: {type: string}
+    History:
+      allOf:
+        - {$ref: '#/components/schemas/StockRange'}
+        - type: object
+          required: [price_currency, observations]
+          properties:
+            price_basis: {type: string, enum: [daily_close_unadjusted]}
+            price_currency: {type: string, enum: [source_currency]}
+            observations:
+              type: array
+              items:
+                type: object
+                required: [date, close]
+                properties:
+                  date: *date
+                  close: {type: number, description: Source currency rounded to four decimals}
+    Returns:
+      allOf:
+        - {$ref: '#/components/schemas/StockRange'}
+        - type: object
+          required: [number_of_returns, returns]
+          properties:
+            price_basis: {type: string, enum: [raw_close]}
+            number_of_returns: {type: integer, minimum: 1}
+            returns:
+              type: array
+              items:
+                type: object
+                required: [date, return_percent]
+                properties:
+                  date: *date
+                  return_percent: {type: number, description: Percentage units rounded to four decimals}
+    Volatility:
+      allOf:
+        - {$ref: '#/components/schemas/StockRange'}
+        - type: object
+          required: [ticker, data_points, number_of_returns, daily_volatility_percent, annualized_volatility_percent,
+                     daily_volatility, annualized_volatility]
+          properties:
+            price_basis: {type: string, enum: [raw_close]}
+            ticker: *symbol
+            data_points: {type: integer, minimum: 3}
+            number_of_returns: {type: integer, minimum: 2}
+            daily_volatility_percent: &volatilityPercent {type: number, minimum: 0, description: Percentage rounded to four decimals}
+            annualized_volatility_percent: *volatilityPercent
+            daily_volatility: &ratio {type: number, minimum: 0, description: Legacy unrounded ratio}
+            annualized_volatility: *ratio
+    MovingAverages:
+      type: object
+      required: [service_id, symbol, start_date, end_date, price_basis, source, exchange_calendar, moving_averages]
+      properties:
+        service_id: {type: string, enum: [S4]}
+        symbol: *symbol
+        start_date: *date
+        end_date: *date
+        price_basis: &unadjusted {type: string, enum: [unadjusted_daily_close]}
+        source: &source {type: string, enum: [Alpha Vantage]}
+        exchange_calendar: {type: string}
+        moving_averages:
+          type: array
+          items:
+            type: object
+            required: [date, sma_20, sma_50, sma_20_reason, sma_50_reason]
+            properties:
+              date: *date
+              sma_20: &average {type: number, nullable: true, description: Source currency rounded to four decimals}
+              sma_50: *average
+              sma_20_reason: &reason
+                type: object
+                nullable: true
+                required: [code, message]
+                properties:
+                  code: {type: string, enum: [INSUFFICIENT_DATA]}
+                  message: {type: string}
+              sma_50_reason: *reason
+    Comparison:
+      type: object
+      required: [service_id, start_date, end_date, effective_start_date, effective_end_date,
+                 price_basis, source, exchange_calendars, ranking]
+      properties:
+        service_id: {type: string, enum: [S5]}
+        start_date: *date
+        end_date: *date
+        effective_start_date: *date
+        effective_end_date: *date
+        price_basis: *unadjusted
+        source: *source
+        exchange_calendars: {type: object, additionalProperties: {type: string}}
+        ranking:
+          type: array
+          minItems: 2
+          maxItems: 5
+          items:
+            type: object
+            required: [symbol, percentage_change]
+            properties:
+              symbol: *symbol
+              percentage_change: {type: number, description: Percentage units rounded to four decimals}
+    Registration:
+      type: object
+      required: [service_id, url]
+      properties:
+        service_id: {type: string}
+        name: {type: string, description: Defaults to the service ID if omitted or empty.}
+        description: {type: string, default: ''}
+        url: &uri {type: string, format: uri}
+        api_url: *uri
+    ServiceMetadata:
+      allOf:
+        - {$ref: '#/components/schemas/Registration'}
+        - required: [name, description, api_url]
+    Lease:
+      allOf:
+        - {$ref: '#/components/schemas/Registration'}
+        - type: object
+          required: [name, description, last_seen]
+          properties:
+            last_seen: {type: number, description: Unix timestamp of last registration or renewal}
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            field: {type: string}
+            symbol: {type: string}

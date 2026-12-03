@@ -1,4 +1,16 @@
 services:
+  consumer:
+    ports: !override ["127.0.0.1:${SMOKE_CONSUMER_PORT:?}:8080"]
+  s1-stock-history:
+    ports: !override ["127.0.0.1:${SMOKE_S1_PORT:?}:5001"]
+  s2-stock-returns:
+    ports: !override ["127.0.0.1:${SMOKE_S2_PORT:?}:5002"]
+  s3-volatility:
+    ports: !override ["127.0.0.1:${SMOKE_S3_PORT:?}:5003"]
+  s4-moving-averages:
+    ports: !override ["127.0.0.1:${SMOKE_S4_PORT:?}:5004"]
+  s5-stock-comparison:
+    ports: !override ["127.0.0.1:${SMOKE_S5_PORT:?}:5005"]
   market-fixture:
     build:
       context: .

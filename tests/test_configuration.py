@@ -56,3 +56,18 @@ def test_cloud_public_url_configuration(monkeypatch):
     assert info["url"] == "https://volatility.example.test/"
     assert info["api_url"] == "https://volatility.example.test/api/v1/volatility"
     assert b'href="https://directory.example.test"' in client.get("/").data
+
+
+def test_openapi_calculation_paths_match_application_routes(monkeypatch):
+    for name in ("PORT", "SERVICE_PUBLIC_URL", "CONSUMER_PUBLIC_URL"):
+        monkeypatch.delenv(name, raising=False)
+    paths = yaml.safe_load((ROOT / "docs" / "openapi.yaml").read_text(encoding="utf-8"))["paths"]
+    for port, (_, _, factory) in enumerate(STOCK, start=5001):
+        app = factory()
+        spec_paths = {path for path, item in paths.items()
+                      if [server["url"] for server in item.get("servers", [])] == [f"http://localhost:{port}"]}
+        rules = {rule.rule for rule in app.url_map.iter_rules() if rule.endpoint == "calculate"}
+        assert spec_paths == rules
+        for rule in rules:
+            assert "200" in paths[rule]["get"]["responses"]
+            assert "200" in paths[rule]["post"]["responses"]

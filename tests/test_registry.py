@@ -33,3 +33,26 @@ def test_invalid_registry_payloads_return_400():
         assert response.status_code == 400
         assert response.json["error"]["code"] == "INVALID_INPUT"
     assert client.post("/heartbeat", json={"service_id": []}).status_code == 400
+
+
+def test_heartbeat_extends_lease_without_changing_metadata():
+    now = 0
+    client = create_app(clock=lambda: now).test_client()
+    record = {"service_id": "S1", "name": "Prices", "description": "Daily closes", "url": "http://localhost:5001/"}
+    assert client.post("/register", json=record).status_code == 200
+    now = LEASE_SECONDS - 1
+    assert client.post("/heartbeat", json={"service_id": "S1", "description": "Ignored"}).status_code == 200
+    now += LEASE_SECONDS - 1
+    assert {key: client.get("/services").json["S1"][key] for key in record} == record
+    now += 1
+    assert client.get("/services").json == {}
+
+
+def test_registration_rejects_invalid_metadata_and_reports_affected_field():
+    client = create_app().test_client()
+    record = {"service_id": "S1", "url": "http://localhost:5001/"}
+    for field, invalid in [("name", False), ("description", []), ("api_url", "http://user:pass@example.test")]:
+        response = client.post("/register", json={**record, field: invalid})
+        assert response.status_code == 400
+        assert response.json["error"]["field"] == field
+    assert client.get("/health").json["active_nodes"] == 0

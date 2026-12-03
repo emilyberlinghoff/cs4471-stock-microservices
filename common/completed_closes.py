@@ -20,7 +20,7 @@ def validate_request(symbol, start_date, end_date, today):
         if value is None or (isinstance(value, str) and not value.strip()):
             raise ServiceError("MISSING_INPUT", f"Missing required input: {name}.", 400)
 
-    if not isinstance(symbol, str):
+    if not isinstance(symbol, str) or not symbol.strip().isascii():
         raise ServiceError("INVALID_SYMBOL", "Invalid stock symbol.", 400)
 
     symbol = symbol.strip().upper()

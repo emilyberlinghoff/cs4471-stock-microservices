@@ -4,11 +4,16 @@ Five independent Flask stock services, a searchable consumer, and two HTTP servi
 
 ## Run locally
 
-Requires Docker Engine with Compose v2, or Docker Desktop running Linux containers. From the extracted project directory:
+Requires Docker Engine with Compose v2, or Docker Desktop running Linux containers. From the project root, copy the environment example and set your Alpha Vantage key in the copy.
 
 ```sh
 cp .env.example .env
-# Set ALPHA_VANTAGE_API_KEY in .env.
+```
+
+On Windows PowerShell, use `Copy-Item .env.example .env`. Then start the stack.
+
+```sh
+docker compose config --quiet
 docker compose up -d --build --wait
 ```
 
@@ -33,11 +38,11 @@ docker compose down
 | Backup registry | 5006, private | Same interface as primary |
 | Consumer | 8080 | `/`, `/api/services?q=...`, `/services/<service_id>` |
 
-Every component exposes `GET /health`. The stock services also expose a page at `/` and metadata at `/service-info`. Calculate via GET query parameters or a POST JSON object. S1–S4 take `symbol`, `start_date` and `end_date` (inclusive, YYYY-MM-DD). S3 also accepts `ticker`. S4 and S5 accept an optional `exchange` (default `NYSE`). S5 takes 2–5 distinct `symbols` as a comma-separated query value or a JSON array. Its POST also accepts `exchanges`, a map from requested symbols to calendars. The original S3–S5 calculation paths remain aliases. See the [S2 OpenAPI file](docs/s2-openapi.yaml) and [contract changes](docs/REFACTOR.md#api-contract-changes).
+Every component exposes `GET /health`. Stock services also expose a browser page at `/` and metadata at `/service-info`. Use GET query parameters or POST a JSON object to the calculation path. See the [HTTP interfaces](docs/api.md) and [OpenAPI specification](docs/openapi.yaml) for inputs, result fields and error codes.
 
 ## IBM Cloud Ubuntu VM
 
-On the Ubuntu 24.04 VM, install Docker Engine and the Compose plugin. Attach the floating IP. Configure the IBM Cloud VPC security group to allow inbound TCP 8080 and 5001–5005 from the demo audience, and SSH on 22 from your admin IP. The VM needs outbound DNS and HTTPS for image pulls, dependency installation and Alpha Vantage. Keep 5000 and 5006 private. [Docker Engine installation](https://docs.docker.com/engine/install/ubuntu/) · [IBM Cloud VPC setup](https://cloud.ibm.com/docs/vpc?topic=vpc-creating-a-vpc-using-the-ibm-cloud-console)
+We use an Ubuntu 24.04 LTS VM with 2 vCPUs, 8 GB RAM and 50 GB storage. Install Docker Engine and Compose v2, then attach the floating IP. Configure IBM Cloud VPC ingress for TCP 8080 and 5001–5005 from the demo audience and TCP 22 from the admin IP. The VM needs outbound DNS and HTTPS for image pulls, dependency installation and Alpha Vantage. Keep ports 5000 and 5006 private. [Docker Engine installation](https://docs.docker.com/engine/install/ubuntu/) · [IBM Cloud VPC setup](https://cloud.ibm.com/docs/vpc?topic=vpc-creating-a-vpc-using-the-ibm-cloud-console)
 
 Copy the project to the VM, then run the local setup commands there. In `.env`, set `PUBLIC_HOST` to the floating IPv4 address or public DNS name, set the API key, and set `ALPHA_VANTAGE_OUTPUTSIZE` for that key's access. Keep the key in `.env` and restrict access with `chmod 600 .env`. Open `http://<floating-ip>:8080` from another machine and confirm the stock links use that host.
 
@@ -50,13 +55,30 @@ Copy the project to the VM, then run the local setup commands there. In `.env`, 
 | `EXCHANGE_CALENDAR`, `DATA_AVAILABILITY_LAG_MINUTES` | S2/S3 completed-session policy. Defaults are `XNYS` and 240 minutes after exchange close. |
 | `PORT`, `SERVICE_PUBLIC_URL`, `REGISTRY_URLS` | Runtime settings supplied by Compose. When running Python directly, `PORT` can override the listener and `REGISTRY_URLS` can override the ordered local registry URLs. |
 
-Redeploy one service independently with `docker compose up -d --build --no-deps s3-volatility` (substitute its Compose service name).
+### Updating an existing deployment
+
+Place the verified source in the existing deployment directory and preserve its `.env` and Compose project name. Build only the affected images while the current containers continue serving. Replace one component at a time, checking discovery and health before moving to the next. These commands replace S3.
+
+```sh
+docker compose config --quiet
+docker compose build s3-volatility
+docker compose up -d --no-deps --wait s3-volatility
+docker compose ps
+curl -fsS http://localhost:5003/health
+curl -fsS http://localhost:8080/api/services
+```
+
+For a shared-code update, use `docker compose build` once, then use the `up --no-deps --wait` command for each affected component separately. Update the backup registry first, confirm its inventory has all five live leases, then repeat for the primary. Inspect each private inventory over its Compose network, for example:
+
+```sh
+docker compose exec -T registry-backup python -c "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:5006/services').read().decode())"
+```
+
+Each replaced service has a brief restart window. The other stock services continue to serve. After the rollout, confirm the five links and their advertised origins from the public consumer page.
 
 ## Architecture
 
-The browser uses the consumer to discover live services, then connects directly to the selected stock service. Each stock service calls Alpha Vantage independently. Each service image packages the shared Python code locally and contains only its own stock service package. All components use a single threaded WSGI process per container.
-
-Each stock service maintains a separate registration loop per registry. It publishes its metadata on startup and sends heartbeats about every three seconds. If a registry loses the record or restarts, the next rejected heartbeat triggers registration. Each registry leases records for ten seconds after the most recent successful registration or heartbeat. Expired entries are pruned during registry requests and cannot be discovered. The consumer tries the primary first and fails over to the backup if discovery fails. A restarting registry answers liveness immediately and returns 503 on discovery for five seconds while its inventory repopulates.
+The browser discovers services through the consumer and then calls the selected stock service directly. Each stock service packages its own Python code and independently renews leases with both registries. The consumer prefers the primary and switches automatically when a discovery attempt fails. See [architecture and limitations](docs/architecture.md) for the deployment, lease, recovery and provider policies.
 
 ## Repository
 
@@ -67,12 +89,12 @@ Each stock service maintains a separate registration loop per registry. It publi
 | `services/s1_history/`, `s2_returns/`, `s3_volatility/`, `s4_moving_averages/`, `s5_comparison/` | Service-local Flask entry points, calculations and dependency requirements under `services/` |
 | `common/` | Configuration, HTTP, errors, leases, provider client, calendar adapters, templates and static assets |
 | `deploy/Dockerfile`, `docker-compose.yml`, `.env.example` | Images, runtime topology and deployment settings |
-| `tests/` | Returns unit/API tests, registry/configuration checks, process integration and Compose smoke test |
-| `docs/` | Refactoring notes, S2 OpenAPI and HTTP client example |
+| `tests/` | Service and infrastructure tests, process and Compose integration, quality benchmarks and supplementary load runners |
+| `docs/` | Architecture, API contracts, requirements traceability, verification results and changelog |
 
 ## Run without Docker and test
 
-Use Python 3.12. From the project root:
+Use Python 3.12. From the project root on Ubuntu or another POSIX shell:
 
 ```sh
 python -m venv .venv
@@ -81,7 +103,15 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The suite starts eight separate localhost application processes with a deterministic Alpha Vantage-compatible HTTP fixture. It exercises search, calculations, provider failures and stopped/restarted components. Run it by itself with `python -m tests.test_system_http`.
+On Windows PowerShell:
+
+```powershell
+py -3.12 -m venv .venv
+& .venv/Scripts/python.exe -m pip install -r requirements-dev.txt
+& .venv/Scripts/python.exe -m pytest -q
+```
+
+The complete suite includes an eight-process localhost integration check with deterministic simulated daily data. Run just that check with `python -m tests.test_system_http`. See [verification](docs/verification.md) for independent commands, results, and the IBM Cloud acceptance procedure.
 
 For manual use, export your provider key and optionally `ALPHA_VANTAGE_OUTPUTSIZE` in the service shells. Run these commands from the project root in separate terminals:
 
@@ -98,8 +128,8 @@ python -m services.s5_comparison.app
 
 S4 and S5 also expose their original command-line calculations using `python -m services.s4_moving_averages.service --help` and `python -m services.s5_comparison.service --help`.
 
-Native runs bind to loopback. Containers set `BIND_HOST=0.0.0.0` for their internal network, and Compose publishes only the six public ports.
+Native runs bind to loopback. In PowerShell, start the backup in its own shell with `$env:PORT = '5006'; python -m registry.app`. Containers set `BIND_HOST=0.0.0.0` for their internal network, and Compose publishes only the six public ports.
 
-For an isolated Docker smoke test, stop any stack using the demo ports, activate the Python environment above, and run `python -m tests.compose_smoke`. It starts a dedicated Compose project with a local data fixture, checks all eight application containers, and tears down that project. For acceptance, also run the app on the VM with the group's real key and confirm the stock pages from a remote browser. See [verification and limitations](docs/REFACTOR.md#verification-and-limitations).
+For the container acceptance rehearsal, run `python -m tests.compose_smoke` with Compose v2.24.4 or newer. This starts and tears down its own project with a simulated provider and temporary loopback port bindings, so the public demo ports stay available. Keep live Alpha Vantage verification separate from the automated workloads.
 
 Dependencies include [Flask](https://flask.palletsprojects.com/), [Waitress](https://docs.pylonsproject.org/projects/waitress/), [Requests](https://requests.readthedocs.io/), [exchange-calendars](https://github.com/gerrymanoim/exchange_calendars) and [pandas-market-calendars](https://pandas-market-calendars.readthedocs.io/).

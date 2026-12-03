@@ -1,8 +1,14 @@
 .git/
 .venv/
+venv/
+.local-reference/
 **/__pycache__/
 **/.pytest_cache/
 **/.env
+.coverage
+htmlcov/
+.ruff_cache/
+*.tmp
 docs/
 tests/
 *.zip

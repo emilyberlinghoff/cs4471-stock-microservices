@@ -17,8 +17,10 @@ def validate_inputs(symbols, start_date, end_date, exchange="NYSE", exchanges=No
         raise InputValidationError("Provide 2–5 distinct stock symbols.", "symbols")
     normalized = []
     for symbol in symbols:
-        if not isinstance(symbol, str) or not GLOBAL_TICKER.fullmatch(symbol.strip().upper()):
-            raise InputValidationError("Each stock symbol must be a string of 1–64 ASCII ticker characters without spaces or commas.", "symbols")
+        if not isinstance(symbol, str) or not GLOBAL_TICKER.fullmatch(symbol.strip()):
+            affected = symbol if isinstance(symbol, str) else None
+            raise InputValidationError("Each stock symbol must be a string of 1–64 ASCII ticker characters without spaces or commas.",
+                                       "symbols", affected)
         normalized.append(symbol.strip().upper())
     if len(set(normalized)) != len(normalized):
         raise InputValidationError("Stock symbols must be distinct after normalization.", "symbols")

@@ -44,11 +44,12 @@ def create_app(*, clock=time.monotonic):
     @app.post("/register")
     def register():
         data, service_id = read_identity()
-        name = data.get("name") or service_id
+        name = data.get("name", "")
         description = data.get("description", "")
-        if not isinstance(name, str) or not isinstance(description, str):
-            raise InputValidationError("Provide a service name and description as strings.", "name")
-        metadata = {"service_id": service_id, "name": name, "description": description}
+        for field, value in (("name", name), ("description", description)):
+            if not isinstance(value, str):
+                raise InputValidationError("Provide a service name and description as strings.", field)
+        metadata = {"service_id": service_id, "name": name or service_id, "description": description}
         for field in ("url", "api_url"):
             if field == "api_url" and field not in data:
                 continue
